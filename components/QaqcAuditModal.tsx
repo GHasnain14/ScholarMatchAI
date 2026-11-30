@@ -12,47 +12,47 @@ export const QaqcAuditModal: React.FC<QaqcAuditModalProps> = ({ scholarship, isO
     if (!isOpen) return null;
 
     const qaqc = scholarship.qaqc;
-    const overallScore = qaqc?.overallScore || scholarship.matchScore || 94;
-    const isPassed = (qaqc?.overallStatus || 'passed') === 'passed';
+    const overallScore = qaqc?.overallScore ?? 0;
+    const isPassed = qaqc?.overallStatus === 'passed';
 
     const gates = [
         {
             key: 'activeLabGate',
-            name: 'Gate 1: Active Lab & Institutional Portal',
+            name: 'Check 1: Profile link present',
             icon: ExternalLink,
-            passed: qaqc?.gates?.activeLabGate?.passed ?? true,
-            score: qaqc?.gates?.activeLabGate?.scoreContribution ?? 25,
+            passed: qaqc?.gates?.activeLabGate?.passed ?? false,
+            score: qaqc?.gates?.activeLabGate?.scoreContribution ?? 0,
             description: qaqc?.gates?.activeLabGate?.description || 'Audits verified departmental or faculty lab website on authentic academic servers.',
-            evidence: qaqc?.gates?.activeLabGate?.evidence || `Validated official academic link: ${scholarship.officialLabUrl || scholarship.link}`,
+            evidence: qaqc?.gates?.activeLabGate?.evidence || 'Not checked.',
             link: scholarship.officialLabUrl || scholarship.link
         },
         {
             key: 'openAlexCitationGate',
-            name: 'Gate 2: Bibliometric & Citation Record (OpenAlex)',
+            name: 'Check 2: Recent papers found (OpenAlex)',
             icon: BookOpen,
-            passed: qaqc?.gates?.openAlexCitationGate?.passed ?? true,
-            score: qaqc?.gates?.openAlexCitationGate?.scoreContribution ?? 25,
+            passed: qaqc?.gates?.openAlexCitationGate?.passed ?? false,
+            score: qaqc?.gates?.openAlexCitationGate?.scoreContribution ?? 0,
             description: qaqc?.gates?.openAlexCitationGate?.description || 'Validates indexed publications (2021–2026), verifiable author record, and citation metrics.',
-            evidence: qaqc?.gates?.openAlexCitationGate?.evidence || `Verified author profile with peer-reviewed publications in ${scholarship.researchArea.slice(0, 50)}...`,
+            evidence: qaqc?.gates?.openAlexCitationGate?.evidence || 'Not checked.',
             link: scholarship.scholarUrl || (scholarship.recentPublications?.[0]?.doi ? `https://doi.org/${scholarship.recentPublications[0].doi}` : undefined)
         },
         {
             key: 'cvGroundingGate',
-            name: 'Gate 3: Empirical CV-Synergy Alignment (Zero Hit-and-Trial)',
+            name: 'Check 3: Overlap with your CV',
             icon: Cpu,
-            passed: qaqc?.gates?.cvGroundingGate?.passed ?? true,
-            score: qaqc?.gates?.cvGroundingGate?.scoreContribution ?? 25,
+            passed: qaqc?.gates?.cvGroundingGate?.passed ?? false,
+            score: qaqc?.gates?.cvGroundingGate?.scoreContribution ?? 0,
             description: qaqc?.gates?.cvGroundingGate?.description || 'Guarantees match is grounded strictly in skills, methodologies, and courses from candidate CV.',
             evidence: qaqc?.gates?.cvGroundingGate?.evidence || scholarship.reasonForMatch
         },
         {
             key: 'tierFundingGate',
-            name: 'Gate 4: Institutional Tier & Funding Viability',
+            name: 'Check 4: Funding confirmed',
             icon: Award,
-            passed: qaqc?.gates?.tierFundingGate?.passed ?? true,
-            score: qaqc?.gates?.tierFundingGate?.scoreContribution ?? 25,
+            passed: qaqc?.gates?.tierFundingGate?.passed ?? false,
+            score: qaqc?.gates?.tierFundingGate?.scoreContribution ?? 0,
             description: qaqc?.gates?.tierFundingGate?.description || 'Verifies funding accessibility (RA/TA, fellowship, tuition waiver) across diverse institutional tiers.',
-            evidence: qaqc?.gates?.tierFundingGate?.evidence || `${scholarship.universityTier || 'Accredited'} Institution with ${scholarship.fundingType || 'Graduate Assistantship'}`
+            evidence: qaqc?.gates?.tierFundingGate?.evidence || 'Not known. Ask the lab.'
         }
     ];
 
@@ -183,7 +183,7 @@ export const QaqcAuditModal: React.FC<QaqcAuditModalProps> = ({ scholarship, isO
                 {/* Footer */}
                 <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <span className="text-xs text-slate-500 dark:text-slate-400">
-                        Zero Hit-and-Trial Guarantee · Verified Academic Entity
+                        Rule-based check of the evidence on this card. Always confirm funding and openings with the lab.
                     </span>
                     <button
                         onClick={onClose}

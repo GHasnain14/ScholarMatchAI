@@ -187,7 +187,9 @@ export const ScholarshipCard: React.FC<ScholarshipCardProps> = ({
 
     const tier = scholarship.universityTier || 'Mid-Tier';
     const tierMeta = tierStyles[tier] || tierStyles['Mid-Tier'];
-    const matchScore = scholarship.matchScore || (tier === 'Top-Tier' ? 94 : tier === 'Mid-Tier' ? 88 : 82);
+    // Only show a score when AI actually produced one. No invented numbers.
+    const matchScore = typeof scholarship.matchScore === 'number' && scholarship.matchScore > 0 ? scholarship.matchScore : null;
+    const checksPassed = scholarship.qaqc ? Object.values(scholarship.qaqc.gates).filter(g => g.passed).length : null;
 
     const countryInfo = scholarship.country ? countryFlags[scholarship.country] || { flag: '🌐', color: 'text-blue-700', bg: 'bg-blue-50 border-blue-200' } : null;
 
@@ -238,13 +240,26 @@ export const ScholarshipCard: React.FC<ScholarshipCardProps> = ({
                                 <span>{scholarship.country}</span>
                             </span>
                         )}
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${tierMeta.badge}`}>
-                            <Award className="w-3 h-3" />
-                            {tier}
-                        </span>
+                        {tier === 'Not ranked' ? (
+                            scholarship.ranking && (
+                                <span title="Research impact from OpenAlex (not a university ranking)" className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${tierStyles['Low-Rank'].badge}`}>
+                                    <Award className="w-3 h-3" />
+                                    {scholarship.ranking}
+                                </span>
+                            )
+                        ) : (
+                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${tierMeta.badge}`}>
+                                <Award className="w-3 h-3" />
+                                {tier}
+                            </span>
+                        )}
                         {scholarship.fundingType && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                💰 {scholarship.fundingType}
+                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                scholarship.fundingType.toLowerCase().startsWith('unknown')
+                                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                    : 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            }`}>
+                                💰 {scholarship.fundingType.toLowerCase().startsWith('unknown') ? 'Funding: not known – ask the lab' : scholarship.fundingType}
                             </span>
                         )}
                         {/* Visual Priority Badge for deadlines occurring within 7 days */}
@@ -267,16 +282,18 @@ export const ScholarshipCard: React.FC<ScholarshipCardProps> = ({
                         <button
                             type="button"
                             onClick={() => setIsQaqcModalOpen(true)}
-                            title="Inspect 4-Gate QA/QC Verification Audit Certificate"
+                            title="See which evidence checks this result passed"
                             className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/80 dark:hover:bg-emerald-900/90 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 transition-colors shadow-2xs"
                         >
                             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>QA/QC Verified</span>
+                            <span>{checksPassed !== null ? `Evidence ${checksPassed}/4` : 'Evidence check'}</span>
                         </button>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-2xs">
-                            <Sparkles className="w-3 h-3" />
-                            {matchScore}% Match
-                        </span>
+                        {matchScore !== null && (
+                            <span title="AI fit score from Gemini, based on your CV and this researcher's recent papers" className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-2xs">
+                                <Sparkles className="w-3 h-3" />
+                                {matchScore}% AI fit
+                            </span>
+                        )}
                         {onToggleBookmark && scholarship.id && (
                             <button
                                 type="button"
@@ -308,13 +325,15 @@ export const ScholarshipCard: React.FC<ScholarshipCardProps> = ({
                                 <span>{scholarship.professorName}</span>
                                 <ExternalLink className="w-3.5 h-3.5 text-blue-500 opacity-75 group-hover/link:opacity-100 group-hover/link:translate-x-0.5 transition-all shrink-0" />
                             </a>
-                            <span 
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/40 shrink-0"
-                                title="Verified Authentic Academic Profile"
-                            >
-                                <ShieldCheck className="w-3 h-3 text-emerald-500 shrink-0" />
-                                <span>Authentic</span>
-                            </span>
+                            {scholarship.openAlexAuthorId && (
+                                <span 
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/40 shrink-0"
+                                    title="Real researcher found in the OpenAlex paper database"
+                                >
+                                    <ShieldCheck className="w-3 h-3 text-emerald-500 shrink-0" />
+                                    <span>OpenAlex</span>
+                                </span>
+                            )}
                         </div>
                         <button
                             type="button"
@@ -550,10 +569,7 @@ export const ScholarshipCard: React.FC<ScholarshipCardProps> = ({
                                     <div className="flex-1 min-w-0">
                                         <div className="flex items-center gap-1.5">
                                             <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
-                                                Verified Profile Hub
-                                            </span>
-                                            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 font-semibold">
-                                                Zero-404
+                                                Profile Hub
                                             </span>
                                         </div>
                                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -604,12 +620,9 @@ export const ScholarshipCard: React.FC<ScholarshipCardProps> = ({
                                             <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-amber-600 dark:group-hover:text-amber-400">
                                                 Google Scholar Profile
                                             </span>
-                                            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 font-semibold">
-                                                Verified
-                                            </span>
                                         </div>
                                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                            Citations, verified email affiliation & publications
+                                            Search Google Scholar for this researcher
                                         </p>
                                     </div>
                                 </a>
@@ -644,7 +657,7 @@ export const ScholarshipCard: React.FC<ScholarshipCardProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 border border-emerald-200 dark:border-emerald-800 rounded-xl transition-all shadow-2xs cursor-pointer"
-                            title="Open Official Lab Website (Verified Non-404)"
+                            title="Open lab website"
                         >
                             <span>Lab Site</span>
                             <ExternalLink className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />

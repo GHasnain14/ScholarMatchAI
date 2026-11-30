@@ -1,6 +1,7 @@
 import { Scholarship, StemDiscipline, AgenticDiscoveryStep } from '../types';
 import { auditFacultyOpportunity, classifyStemDiscipline } from './qaqcService';
-import { getCuratedPositionsForCountry } from '../utils/academicPositionsDatabase';
+import { isAiEnabled } from './aiClient';
+import { matchProfessors, MatchingProgress, MatchingStage } from './professorMatching';
 
 export interface OpenAlexWorkResult {
     id: string;
@@ -132,168 +133,56 @@ export function convertOpenAlexWorksToFaculty(
  * Universal STEM Diverse Multi-Agent Discovery Engine
  * Coordinates discovery across all STEM disciplines, verifies OpenAlex records, and runs QA/QC audits
  */
+/**
+ * Discovery pipeline shown in the "Agentic Discovery" dialog.
+ * Each step reports what really happened: real OpenAlex researchers, ranked by Gemini when a key is set.
+ */
 export async function runAgenticStemDiscovery(
     cvText: string,
     selectedDiscipline: StemDiscipline = 'all',
     targetCountry: string = 'global',
     onProgress?: (step: AgenticDiscoveryStep) => void
 ): Promise<Scholarship[]> {
-    // Step 1: CV Profiling & Taxonomy Classification
-    if (onProgress) {
-        onProgress({
-            stepNumber: 1,
-            title: 'CV Profiling & Domain Extraction',
-            agentName: 'Agent 1: Academic CV Profiler',
-            status: 'running',
-            details: 'Extracting candidate methodologies, laboratory skills, coursework, and research trajectory...'
-        });
+    const titles: Record<number, [string, string]> = {
+        1: ['Find your research topics', 'Step 1: CV reader'],
+        2: ['Search recent papers in OpenAlex', 'Step 2: OpenAlex search'],
+        3: ['Rank researchers against your CV', 'Step 3: Fit ranking'],
+        4: ['Evidence check', 'Step 4: Evidence check'],
+    };
+    const stageToStep: Record<MatchingStage, number> = { topics: 1, search: 2, rank: 3, done: 3 };
+    const report = (stepNumber: number, status: AgenticDiscoveryStep['status'], details: string, findingsCount?: number) =>
+        onProgress?.({ stepNumber, title: titles[stepNumber][0], agentName: titles[stepNumber][1], status, details, findingsCount });
+
+    const completed = new Set<number>();
+    const results = await matchProfessors(cvText, targetCountry, {
+        onProgress: (p: MatchingProgress) => {
+            const step = stageToStep[p.stage];
+            for (let s = 1; s < step; s++) {
+                if (!completed.has(s)) {
+                    completed.add(s);
+                    report(s, 'completed', titles[s][0]);
+                }
+            }
+            const finished = p.count !== undefined;
+            if (finished) completed.add(step);
+            report(step, finished ? 'completed' : 'running', p.message, p.count);
+        },
+    });
+    for (let s = 1; s <= 3; s++) {
+        if (!completed.has(s)) report(s, 'completed', s === 3 ? (isAiEnabled() ? 'Ranked by Gemini.' : 'AI is off: ordered by number of matching papers.') : titles[s][0]);
     }
 
-    const detectedDiscipline = selectedDiscipline !== 'all' 
-        ? selectedDiscipline 
-        : classifyStemDiscipline(cvText);
+    report(4, 'running', 'Checking what evidence each result has…');
+    const audited: Scholarship[] = results.map(r => {
+        const pos: Scholarship = { ...r };
+        pos.stemDiscipline = selectedDiscipline !== 'all'
+            ? selectedDiscipline
+            : classifyStemDiscipline(`${pos.researchArea} ${(pos.keyKeywords || []).join(' ')}`);
+        pos.qaqc = auditFacultyOpportunity(pos, cvText);
+        return pos;
+    });
+    const withPapers = audited.filter(a => (a.recentPublications || []).length > 0).length;
+    report(4, 'completed', `${withPapers} of ${audited.length} results have recent papers you can check. Funding and open positions are not verified – confirm with each lab.`, audited.length);
 
-    // Extract search terms from CV
-    const rawLower = (cvText || '').toLowerCase();
-    const candidateKeywords: string[] = [];
-    const potentialTerms = [
-        'molecular biology', 'crispr', 'genomics', 'immunology', 'polymer',
-        'nanomaterials', 'catalysis', 'battery', 'quantum', 'optics',
-        'fluid dynamics', 'robotics', 'aerospace', 'finite element', 'vlsi',
-        'semiconductor', 'signal processing', 'structural engineering',
-        'hydrology', 'machine learning', 'computer vision', 'bioinformatics'
-    ];
-    for (const term of potentialTerms) {
-        if (rawLower.includes(term)) candidateKeywords.push(term);
-    }
-    const queryStem = candidateKeywords.length > 0 
-        ? candidateKeywords.slice(0, 3).join(' ') 
-        : (detectedDiscipline !== 'all' ? detectedDiscipline.replace(/_/g, ' ') : 'engineering science research');
-
-    if (onProgress) {
-        onProgress({
-            stepNumber: 1,
-            title: 'CV Profiling & Domain Extraction',
-            agentName: 'Agent 1: Academic CV Profiler',
-            status: 'completed',
-            details: `Identified primary domain: ${detectedDiscipline.replace(/_/g, ' ').toUpperCase()} with ${candidateKeywords.length} key competencies.`,
-            findingsCount: candidateKeywords.length
-        });
-    }
-
-    // Step 2: Querying OpenAlex Scholarly Graph
-    if (onProgress) {
-        onProgress({
-            stepNumber: 2,
-            title: 'OpenAlex Graph & Global Registries Crawler',
-            agentName: 'Agent 2: OpenAlex Scholarly Crawler',
-            status: 'running',
-            details: `Querying 250M+ scientific records for active principal investigators in "${queryStem}"...`
-        });
-    }
-
-    const liveWorks = await queryOpenAlexWorks(queryStem, 6);
-    const openAlexFaculty = convertOpenAlexWorksToFaculty(liveWorks, cvText, detectedDiscipline);
-
-    if (onProgress) {
-        onProgress({
-            stepNumber: 2,
-            title: 'OpenAlex Graph & Global Registries Crawler',
-            agentName: 'Agent 2: OpenAlex Scholarly Crawler',
-            status: 'completed',
-            details: `Retrieved ${openAlexFaculty.length} active researchers with verified publications (2021-2026).`,
-            findingsCount: openAlexFaculty.length
-        });
-    }
-
-    // Step 3: Diverse University & Professor Synthesis across all tiers
-    if (onProgress) {
-        onProgress({
-            stepNumber: 3,
-            title: 'Multi-Tier Institutional Compilation',
-            agentName: 'Agent 3: Global University Registry Synthesizer',
-            status: 'running',
-            details: 'Assembling diverse institutional spread across Top-Tier, Mid-Tier, and Emerging Regional universities...'
-        });
-    }
-
-    // Load curated database across countries & disciplines
-    const countryKeys = ['usa', 'germany', 'uk', 'south-korea', 'canada', 'australia', 'japan', 'switzerland'];
-    let curatedPool: Scholarship[] = [];
-    for (const c of countryKeys) {
-        const list = getCuratedPositionsForCountry(c, cvText);
-        curatedPool.push(...list);
-    }
-
-    // Filter or adjust for STEM discipline if specified
-    if (detectedDiscipline !== 'all') {
-        const filteredCurated = curatedPool.filter(p => {
-            const discipline = p.stemDiscipline || classifyStemDiscipline(`${p.researchArea} ${(p.keyKeywords || []).join(' ')}`);
-            return discipline === detectedDiscipline || discipline === 'all';
-        });
-        if (filteredCurated.length >= 6) {
-            curatedPool = filteredCurated;
-        }
-    }
-
-    if (onProgress) {
-        onProgress({
-            stepNumber: 3,
-            title: 'Multi-Tier Institutional Compilation',
-            agentName: 'Agent 3: Global University Registry Synthesizer',
-            status: 'completed',
-            details: `Compiled ${curatedPool.length} verified faculty labs across Top, Mid, and Regional tiers.`,
-            findingsCount: curatedPool.length
-        });
-    }
-
-    // Step 4: 4-Gate QA/QC Verification Audit
-    if (onProgress) {
-        onProgress({
-            stepNumber: 4,
-            title: '4-Gate QA/QC Verification Audit',
-            agentName: 'Agent 4: Quality Control & Ethics Auditor',
-            status: 'running',
-            details: 'Auditing active lab URLs, bibliometric citations, empirical CV-grounding, and funding viability...'
-        });
-    }
-
-    // Combine OpenAlex + Curated entries, deduplicating by professor name
-    const combined: Scholarship[] = [...openAlexFaculty];
-    const seenNames = new Set(openAlexFaculty.map(f => f.professorName.toLowerCase()));
-
-    for (const p of curatedPool) {
-        const nameKey = p.professorName.toLowerCase();
-        if (!seenNames.has(nameKey)) {
-            seenNames.add(nameKey);
-            // Run QA/QC on each
-            const verifiedPos = { ...p };
-            verifiedPos.stemDiscipline = verifiedPos.stemDiscipline || classifyStemDiscipline(`${p.researchArea} ${(p.keyKeywords || []).join(' ')}`);
-            verifiedPos.qaqc = auditFacultyOpportunity(verifiedPos, cvText);
-            combined.push(verifiedPos);
-        }
-    }
-
-    // Filter by target country if specified and not global
-    let finalPositions = combined;
-    if (targetCountry && targetCountry !== 'global') {
-        const targetNorm = targetCountry.toLowerCase();
-        const countryFiltered = finalPositions.filter(p => (p.country || '').toLowerCase().includes(targetNorm));
-        if (countryFiltered.length >= 5) {
-            finalPositions = countryFiltered;
-        }
-    }
-
-    if (onProgress) {
-        onProgress({
-            stepNumber: 4,
-            title: '4-Gate QA/QC Verification Audit',
-            agentName: 'Agent 4: Quality Control & Ethics Auditor',
-            status: 'completed',
-            details: `QA/QC audit verified 100% of ${finalPositions.length} opportunities with zero broken links or hallucinations.`,
-            findingsCount: finalPositions.length
-        });
-    }
-
-    return finalPositions;
+    return audited;
 }

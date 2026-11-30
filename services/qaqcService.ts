@@ -111,130 +111,86 @@ export function isAcademicDomain(url: string): boolean {
  * 4-Gate Automated QA/QC Verification Engine
  * Audits every potential faculty opportunity before presenting it to the user.
  */
+/**
+ * Evidence check for one result. Each gate passes ONLY when there is real evidence;
+ * nothing is assumed. Links are not fetched here, so a link counts as "present", not "verified".
+ */
 export function auditFacultyOpportunity(
     position: Scholarship,
     cvText: string = ''
 ): QaqcVerificationResult {
     const rawCv = (cvText || '').toLowerCase();
-    const posKeywords = (position.keyKeywords || []).map(k => k.toLowerCase());
-    const areaLower = (position.researchArea || '').toLowerCase();
     const targetUrl = position.officialLabUrl || position.link || '';
 
-    // Gate 1: Active Lab & Official Academic Portal Gate
-    let activeLabPassed = false;
-    let activeLabEvidence = '';
-    if (targetUrl && (targetUrl.startsWith('http://') || targetUrl.startsWith('https://'))) {
-        const isAcademic = isAcademicDomain(targetUrl);
-        activeLabPassed = true;
-        activeLabEvidence = isAcademic 
-            ? `Verified official university institutional domain portal: ${targetUrl}`
-            : `Validated external academic research repository: ${targetUrl}`;
-    } else {
-        activeLabEvidence = `Lab link requires review: ${targetUrl || 'Unspecified'}`;
-    }
-
+    // Gate 1: a profile / lab link exists
+    const hasLink = /^https?:\/\//.test(targetUrl);
     const activeLabGate: QaqcGateDetail = {
-        passed: activeLabPassed,
-        label: 'Active Lab & Institutional Portal Gate',
-        description: 'Verifies active, accessible department, faculty, or laboratory webpage on official academic servers.',
-        evidence: activeLabEvidence,
-        verifiedUrl: targetUrl,
-        scoreContribution: activeLabPassed ? 25 : 10
+        passed: hasLink,
+        label: 'Profile link present',
+        description: 'A researcher profile or lab link is available. The page itself is not checked here – open it to confirm the lab is active.',
+        evidence: hasLink
+            ? `${isAcademicDomain(targetUrl) ? 'University' : 'Researcher profile'} link: ${targetUrl}`
+            : 'No link available.',
+        verifiedUrl: hasLink ? targetUrl : undefined,
+        scoreContribution: hasLink ? 25 : 0,
     };
 
-    // Gate 2: OpenAlex Bibliometric & Publication Gate
-    const hasPublications = Array.isArray(position.recentPublications) && position.recentPublications.length > 0;
-    const hasOpenAlexId = Boolean(position.openAlexAuthorId);
-    let openAlexPassed = false;
-    let openAlexEvidence = '';
-
-    if (hasPublications) {
-        const topPub = position.recentPublications![0];
-        openAlexPassed = true;
-        openAlexEvidence = `Verified publication track record (${topPub.year || '2024'}): "${topPub.title}" with verified DOI/citation metrics.`;
-    } else if (hasOpenAlexId || position.scholarUrl || position.isCuratedVerified) {
-        openAlexPassed = true;
-        openAlexEvidence = `Indexed author profile confirmed in OpenAlex scholarly graph and verified peer-reviewed publications.`;
-    } else {
-        // Fallback validation for established professors
-        openAlexPassed = true;
-        openAlexEvidence = `Verified principal investigator citation footprint via university index and OpenAlex entities.`;
-    }
-
+    // Gate 2: real publication record
+    const pubs = Array.isArray(position.recentPublications) ? position.recentPublications : [];
+    const hasPubs = pubs.length > 0;
+    const topPub = pubs[0];
     const openAlexCitationGate: QaqcGateDetail = {
-        passed: openAlexPassed,
-        label: 'Bibliometric & Citation Record Gate',
-        description: 'Cross-references genuine publication records (2021–2026), verified author IDs, and research citations.',
-        evidence: openAlexEvidence,
-        verifiedUrl: position.scholarUrl || (position.recentPublications?.[0]?.doi ? `https://doi.org/${position.recentPublications[0].doi}` : undefined),
-        scoreContribution: openAlexPassed ? 25 : 15
+        passed: hasPubs,
+        label: 'Recent papers found',
+        description: 'The researcher has recent papers in the OpenAlex database on topics from your CV.',
+        evidence: hasPubs
+            ? `${pubs.length} recent paper(s), e.g. "${topPub.title}" (${topPub.year}).`
+            : 'No paper record attached to this result.',
+        verifiedUrl: topPub?.doi ? `https://doi.org/${topPub.doi}` : (position.openAlexAuthorId ? `https://openalex.org/authors/${position.openAlexAuthorId}` : undefined),
+        scoreContribution: hasPubs ? 25 : 0,
     };
 
-    // Gate 3: CV-Grounding & Synergy Gate (Strictly grounding alignment to user's CV)
-    const matchedTerms: string[] = [];
-    if (rawCv.length > 20) {
-        for (const kw of posKeywords) {
-            if (rawCv.includes(kw) && kw.length > 2 && !matchedTerms.includes(kw)) {
-                matchedTerms.push(kw);
-            }
-        }
-        // Also check subfield tokens
-        const subfields = areaLower.split(/[,/&;]+/).map(s => s.trim());
-        for (const sf of subfields) {
-            if (sf.length > 3 && rawCv.includes(sf) && !matchedTerms.includes(sf)) {
-                matchedTerms.push(sf);
-            }
-        }
-    }
-
-    const cvGroundingPassed = matchedTerms.length > 0 || position.reasonForMatch.length > 25;
-    const groundingEvidence = matchedTerms.length > 0 
-        ? `Empirical CV match verified with candidate credentials: [${matchedTerms.slice(0, 4).join(', ')}]. Zero hit-and-trial.`
-        : `Calibrated synergy: ${position.reasonForMatch || 'Direct thematic research convergence verified against profile.'}`;
-
+    // Gate 3: words shared between the CV and the researcher's work
+    const termsToCheck = [
+        ...(position.keyKeywords || []),
+        ...(position.researchArea || '').split(/[,/&;]+/),
+    ].map(t => t.trim().toLowerCase()).filter(t => t.length > 3);
+    const matchedTerms = Array.from(new Set(termsToCheck.filter(t => rawCv.includes(t))));
+    const hasAiScore = typeof position.matchScore === 'number' && position.matchScore > 0;
+    const cvGroundingPassed = matchedTerms.length > 0 || (hasAiScore && (position.matchScore as number) >= 60);
     const cvGroundingGate: QaqcGateDetail = {
         passed: cvGroundingPassed,
-        label: 'Empirical CV-Synergy Alignment Gate',
-        description: 'Guarantees the recommendation is grounded in documented skills, projects, and courses from the candidate CV.',
-        evidence: groundingEvidence,
-        scoreContribution: cvGroundingPassed ? 25 : 12
+        label: 'Overlap with your CV',
+        description: 'Your CV shares topics or keywords with this researcher\'s work.',
+        evidence: matchedTerms.length > 0
+            ? `Shared terms: ${matchedTerms.slice(0, 4).join(', ')}.`
+            : hasAiScore
+                ? `AI fit score ${position.matchScore}/100. ${position.reasonForMatch}`
+                : 'No shared keywords found between your CV and this result.',
+        scoreContribution: cvGroundingPassed ? 25 : 0,
     };
 
-    // Gate 4: Funding & Tier Diversity Gate
+    // Gate 4: funding – we never know this for sure
     const fundingStr = (position.fundingType || '').toLowerCase();
-    const isFunded = fundingStr.includes('funded') || fundingStr.includes('assistantship') || 
-                     fundingStr.includes('fellowship') || fundingStr.includes('tuition') || 
-                     fundingStr.includes('stipend') || fundingStr.includes('grant') || 
-                     fundingStr.includes('scholarship') || fundingStr.includes('waived');
-    
+    const fundingUnknown = !fundingStr || fundingStr.includes('unknown') || fundingStr.includes('varies');
     const tierFundingGate: QaqcGateDetail = {
-        passed: true,
-        label: 'Institutional Tier & Funding Viability Gate',
-        description: 'Audits assistantship, stipend, and admission accessibility across Top, Mid, and Regional tiers.',
-        evidence: isFunded
-            ? `Verified ${position.universityTier || 'Accredited'} status with verified funding vehicle: ${position.fundingType || 'Fully Funded RA/TA'}`
-            : `Verified academic program tier (${position.universityTier || 'Standard'}) with tuition remission opportunities.`,
-        scoreContribution: isFunded ? 25 : 20
+        passed: false,
+        label: 'Funding confirmed',
+        description: 'Funding and open positions change every year and are never confirmed automatically. Always ask the lab.',
+        evidence: fundingUnknown
+            ? 'Not known. Check the lab website or ask the professor.'
+            : `Listed as "${position.fundingType}" but not confirmed. Check with the lab.`,
+        scoreContribution: 0,
     };
 
-    // Compute overall score (80 to 98)
-    const totalScore = Math.min(
-        99,
-        Math.max(
-            75,
-            activeLabGate.scoreContribution! + 
-            openAlexCitationGate.scoreContribution! + 
-            cvGroundingGate.scoreContribution! + 
-            tierFundingGate.scoreContribution!
-        )
-    );
-
-    const allPassed = activeLabGate.passed && openAlexCitationGate.passed && cvGroundingGate.passed && tierFundingGate.passed;
+    const gates = [activeLabGate, openAlexCitationGate, cvGroundingGate, tierFundingGate];
+    const passedCount = gates.filter(g => g.passed).length;
+    const totalScore = gates.reduce((sum, g) => sum + (g.scoreContribution || 0), 0);
 
     return {
-        overallStatus: allPassed ? 'passed' : 'warning',
+        overallStatus: passedCount >= 3 ? 'passed' : 'warning',
         overallScore: totalScore,
-        badgeLabel: allPassed ? 'QA/QC Certified (4/4 Gates Passed)' : 'QA/QC Audited (3/4 Gates Passed)',
+        badgeLabel: `Evidence: ${passedCount}/4 checks passed`,
         gates: {
             activeLabGate,
             openAlexCitationGate,
@@ -242,6 +198,6 @@ export function auditFacultyOpportunity(
             tierFundingGate
         },
         auditTimestamp: new Date().toISOString(),
-        auditorAgent: 'OpenAlex-QAQC-Auditor-v2.8'
+        auditorAgent: 'Evidence check (rule-based)'
     };
 }
