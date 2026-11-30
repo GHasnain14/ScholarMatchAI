@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Header } from './components/Header';
+import { AiStatusBar } from './components/AiStatusBar';
 import { CVUploader } from './components/CVUploader';
 import { GeneratedContent } from './components/GeneratedContent';
 import { Spinner } from './components/Spinner';
@@ -213,7 +214,7 @@ const App: React.FC = () => {
     });
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [selectedTierFilter, setSelectedTierFilter] = useState<string>('all');
-    const [minMatchScore, setMinMatchScore] = useState<number>(75);
+    const [minMatchScore, setMinMatchScore] = useState<number>(0);
     const [onlyBookmarked, setOnlyBookmarked] = useState<boolean>(false);
 
     // 1. Initialize Firebase & test connection on mount
@@ -726,7 +727,7 @@ const App: React.FC = () => {
             } catch (e) {}
         } catch (err: any) {
             console.error('Agentic STEM discovery error:', err);
-            setError('Agentic discovery encountered an issue. Loaded verified STEM faculty catalog.');
+            setError(err?.message || 'Discovery failed. Please try again.');
         } finally {
             setIsAgenticSearching(false);
         }
@@ -973,7 +974,8 @@ const App: React.FC = () => {
                 (s.country && s.country.toLowerCase().includes(searchQuery.toLowerCase()));
 
             const matchesTier = selectedTierFilter === 'all' || s.universityTier === selectedTierFilter;
-            const matchesScore = (s.matchScore || 85) >= minMatchScore;
+            // Results without an AI score are never hidden by the score filter.
+            const matchesScore = typeof s.matchScore !== 'number' || s.matchScore >= minMatchScore;
             const matchesBookmark = !onlyBookmarked || s.bookmarked;
             const matchesDiscipline = selectedStemDiscipline === 'all' || 
                 (s.stemDiscipline ? s.stemDiscipline === selectedStemDiscipline : true);
@@ -1099,6 +1101,7 @@ const App: React.FC = () => {
             </div>
 
             <div className="relative z-10">
+                <AiStatusBar />
                 <Header 
                     activeTab={activeTab}
                     onSelectTab={setActiveTab}
@@ -1128,7 +1131,7 @@ const App: React.FC = () => {
                                     Candidate Profile & Academic CV
                                 </h2>
                                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                                    Upload your authentic academic CV. Analysis and opportunity matching are grounded 100% strictly on what is written in your document.
+                                    Upload your academic CV. The AI is instructed to use only what is written in it – still, check every result.
                                 </p>
                             </div>
                         </div>
@@ -1323,7 +1326,7 @@ const App: React.FC = () => {
                                             Universal Exploration Across All Fields of Science & Engineering
                                         </h3>
                                         <p className="text-xs text-indigo-200/80 max-w-2xl leading-relaxed">
-                                            Multi-agent crawler queries OpenAlex (250M+ scientific records) and diverse university directories worldwide across Top, Mid, and Regional tiers. Every professor is verified against your CV with zero hit-and-trial.
+                                            Searches recent papers in OpenAlex for researchers working on your CV topics, then (with AI on) ranks them by fit. Funding and open positions are not verified – always confirm with the lab.
                                         </p>
                                     </div>
 
@@ -1470,7 +1473,7 @@ const App: React.FC = () => {
                                 <div className="py-12 text-center space-y-4">
                                     <Spinner />
                                     <p className="text-sm font-bold text-blue-600 dark:text-blue-400 animate-pulse">
-                                        Searching faculty rosters, funded lab grants, and top research opportunities matching your CV...
+                                        Searching recent papers in OpenAlex for researchers on your topics…
                                     </p>
                                 </div>
                             )}
@@ -1484,16 +1487,20 @@ const App: React.FC = () => {
                                                 <div className="space-y-0.5">
                                                     <div className="flex items-center gap-2">
                                                         <h3 className="text-xl font-black text-slate-900 dark:text-white">
-                                                            {tier === 'Low-Rank' 
+                                                            {tier === 'Not ranked'
+                                                                ? 'Researchers found in OpenAlex'
+                                                                : tier === 'Low-Rank' 
                                                                 ? 'High-Acceptance / Foundation Tier Institutions' 
                                                                 : `${tier.replace(/-/g, ' ')} Institutions`}
                                                         </h3>
                                                         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200">
-                                                            {groupedScholarships[tier]?.length || 0} Matches
+                                                            {groupedScholarships[tier]?.length || 0} {tier === 'Not ranked' ? 'Researchers' : 'Matches'}
                                                         </span>
                                                     </div>
                                                     <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                                                        {tier === 'Top-Tier'
+                                                        {tier === 'Not ranked'
+                                                            ? 'Real researchers with recent papers on your topics, best fit first. University rankings are not shown; funding and openings must be confirmed with each lab.'
+                                                            : tier === 'Top-Tier'
                                                             ? 'Flagship global research powerhouses & premier institutes with highly selective admissions and full scholarships'
                                                             : tier === 'Mid-Tier'
                                                             ? 'Major national research universities with active laboratory grants and strong international admissions'

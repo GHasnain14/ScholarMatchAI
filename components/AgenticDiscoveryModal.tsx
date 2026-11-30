@@ -53,34 +53,34 @@ export const AgenticDiscoveryModal: React.FC<AgenticDiscoveryModalProps> = ({
     const defaultSteps: AgenticDiscoveryStep[] = [
         {
             stepNumber: 1,
-            title: 'CV Profiling & Domain Extraction',
-            agentName: 'Agent 1: Academic CV Profiler',
+            title: 'Find your research topics',
+            agentName: 'Step 1: CV reader',
             status: steps.find(s => s.stepNumber === 1)?.status || 'pending',
-            details: steps.find(s => s.stepNumber === 1)?.details || 'Extracts candidate coursework, laboratory methods, software tools, and research trajectory.',
+            details: steps.find(s => s.stepNumber === 1)?.details || 'Reads your CV and picks 3-5 research topics to search for.',
             findingsCount: steps.find(s => s.stepNumber === 1)?.findingsCount
         },
         {
             stepNumber: 2,
-            title: 'OpenAlex Graph & Global Registries Crawler',
-            agentName: 'Agent 2: OpenAlex Scholarly Crawler',
+            title: 'Search recent papers in OpenAlex',
+            agentName: 'Step 2: OpenAlex search',
             status: steps.find(s => s.stepNumber === 2)?.status || 'pending',
-            details: steps.find(s => s.stepNumber === 2)?.details || 'Queries 250M+ scientific records for active principal investigators with recent 2021-2026 works.',
+            details: steps.find(s => s.stepNumber === 2)?.details || 'Searches recent papers in OpenAlex and finds the researchers who lead them.',
             findingsCount: steps.find(s => s.stepNumber === 2)?.findingsCount
         },
         {
             stepNumber: 3,
-            title: 'Multi-Tier Institutional Compilation',
-            agentName: 'Agent 3: Global University Registry Synthesizer',
+            title: 'Rank researchers against your CV',
+            agentName: 'Step 3: Fit ranking',
             status: steps.find(s => s.stepNumber === 3)?.status || 'pending',
-            details: steps.find(s => s.stepNumber === 3)?.details || 'Balances institutional representation across Top-Tier, Mid-Tier, and High-Acceptance Regional universities.',
+            details: steps.find(s => s.stepNumber === 3)?.details || 'Gemini compares your CV with each researcher\'s papers and explains the fit.',
             findingsCount: steps.find(s => s.stepNumber === 3)?.findingsCount
         },
         {
             stepNumber: 4,
-            title: '4-Gate QA/QC Verification Audit',
-            agentName: 'Agent 4: Quality Control & Ethics Auditor',
+            title: 'Evidence check',
+            agentName: 'Step 4: Evidence check',
             status: steps.find(s => s.stepNumber === 4)?.status || 'pending',
-            details: steps.find(s => s.stepNumber === 4)?.details || 'Audits active departmental URLs, bibliometric citations, empirical CV alignment, and assistantship funding.',
+            details: steps.find(s => s.stepNumber === 4)?.details || 'Shows which facts each result is backed by. Funding is never assumed.',
             findingsCount: steps.find(s => s.stepNumber === 4)?.findingsCount
         }
     ];
@@ -107,11 +107,11 @@ export const AgenticDiscoveryModal: React.FC<AgenticDiscoveryModalProps> = ({
                                     Agentic STEM Faculty & University Discovery Engine
                                 </h3>
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                                    Zero Hit-and-Trial
+                                    Real data
                                 </span>
                             </div>
                             <p className="text-xs text-indigo-200/80">
-                                Autonomous 4-agent pipeline backed by OpenAlex 250M+ scholarly graph and 4-gate QA/QC certification
+                                CV topics → real OpenAlex researchers → AI fit ranking (when a Gemini key is set) → evidence check
                             </p>
                         </div>
                     </div>

@@ -17,11 +17,14 @@ import {
 
 import {
     synthesizeClientCvAnalysis,
-    synthesizeClientPositions,
     synthesizeClientDocumentDraft,
     synthesizeClientCleanText,
     searchClientScholarPapers
 } from '../utils/clientFallbackSynthesis';
+
+import { isAiEnabled } from './aiClient';
+import { analyzeCvWithAi, draftDocumentWithAi } from './aiFeatures';
+import { matchProfessors, rememberTopics } from './professorMatching';
 
 import {
     synthesizeInterviewQuestionsFallback,
@@ -66,9 +69,17 @@ async function postWithStaticFallback<T>(url: string, body: any, fallbackFn: () 
 }
 
 /**
- * Call the backend server endpoint to analyze candidate CV, with automatic client fallback for GitHub Pages
+ * CV analysis.
+ * 1. Visitor's own Gemini key -> real AI in the browser.
+ * 2. Otherwise the Express server (only when running locally with `npm run dev`).
+ * 3. Otherwise demo mode: rule-based keyword summary (the UI shows a "Demo mode" banner).
  */
 export const analyzeCv = async (cvText: string): Promise<CvAnalysis> => {
+    if (isAiEnabled()) {
+        const analysis = await analyzeCvWithAi(cvText);
+        rememberTopics(cvText, analysis.searchTopics);
+        return analysis;
+    }
     return postWithStaticFallback<CvAnalysis>(
         '/api/analyze-cv',
         { cvText },
@@ -82,51 +93,16 @@ export const generateCvSummary = async (cvText: string): Promise<string> => {
 };
 
 /**
- * Call the backend server endpoint to search for academic opportunities with client fallback
+ * Professor search: always real researchers from OpenAlex. Ranked by Gemini when a key is set.
+ * No hardcoded professors, scores, funding or deadlines.
  */
 const getPositions = async (
-    cvText: string, 
-    prompt: string, 
+    cvText: string,
+    _prompt: string,
     feedbackContext?: string,
     targetCountry?: string
 ): Promise<Omit<Scholarship, 'id' | 'feedback'>[]> => {
-    const res = await postWithStaticFallback<{ positions?: Omit<Scholarship, 'id' | 'feedback'>[] }>(
-        '/api/find-positions',
-        { cvText, prompt, feedbackContext, targetCountry },
-        () => ({ positions: synthesizeClientPositions(cvText, prompt, targetCountry) })
-    );
-
-    let positions = Array.isArray(res.positions) ? [...res.positions] : [];
-
-    // Client-side geographic safeguard
-    if (targetCountry && targetCountry !== 'global' && positions.length > 0) {
-        const normTarget = targetCountry.toLowerCase();
-        if (normTarget.includes('korea')) {
-            positions = positions.filter(p => {
-                const combined = `${p.country || ''} ${p.institution || ''} ${p.professorName || ''}`.toLowerCase();
-                const isKorea = combined.includes('korea') || combined.includes('kaist') || combined.includes('snu') || combined.includes('postech') || combined.includes('yonsei') || combined.includes('unist') || combined.includes('skku') || combined.includes('gist');
-                const isUsHallucination = (combined.includes('stanford') || combined.includes('berkeley') || combined.includes('cmu') || combined.includes('mit')) && !combined.includes('korea');
-                return isKorea && !isUsHallucination;
-            });
-        }
-    }
-
-    // If result list is too short or empty, supplement from curated database
-    if (positions.length < 8) {
-        const curated = synthesizeClientPositions(cvText, prompt, targetCountry);
-        const existingNames = new Set(positions.map(p => (p.professorName || '').toLowerCase().trim()));
-        for (const item of curated) {
-            const key = (item.professorName || '').toLowerCase().trim();
-            if (!existingNames.has(key)) {
-                positions.push(item);
-                existingNames.add(key);
-            }
-        }
-    }
-
-    return positions.length > 0 
-        ? positions 
-        : synthesizeClientPositions(cvText, prompt, targetCountry);
+    return matchProfessors(cvText, targetCountry || 'global', { feedbackContext });
 };
 
 export const findPositions = (cvText: string, feedbackContext?: string): Promise<Omit<Scholarship, 'id' | 'feedback'>[]> => {
@@ -230,6 +206,10 @@ export const draftDocument = async (
     tone?: string
 ): Promise<string> => {
     const docPrompt = getDocumentPrompt(docType, englishLevel);
+
+    if (isAiEnabled()) {
+        return draftDocumentWithAi({ cvText, positionDetails, docPrompt, tone, initialDraft, feedback });
+    }
 
     const res = await postWithStaticFallback<{ content?: string }>(
         '/api/draft-document',
